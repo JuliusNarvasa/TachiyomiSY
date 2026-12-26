@@ -30,14 +30,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import uy.kohesive.injekt.injectLazy
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 class MangaUpdatesApi(
     private val client: OkHttpClient,
     interceptor: MangaUpdatesInterceptor,
+    private val json: Json,
 ) {
-    private val json: Json by injectLazy()
 
     private val authClient by lazy {
         client.newBuilder()
@@ -252,14 +251,17 @@ class MangaUpdatesApi(
             .build()
             .newCall(GET("https://www.mangaupdates.com/series.html?id=$legacyId"))
             .await()
-            .takeIf(Response::isRedirect)
-            ?.header("Location")
-            ?.let {
-                // Extract the new id from the redirected URL
-                Regex("""/series/(\w+)(/([\w-]+)?)?/?${'$'}""")
-                    .find(it)
-                    ?.groups?.get(1)
-                    ?.value
+            .use { response ->
+                response
+                    .takeIf(Response::isRedirect)
+                    ?.header("Location")
+                    ?.let {
+                        // Extract the new id from the redirected URL
+                        Regex("""/series/(\w+)(/([\w-]+)?)?/?${'$'}""")
+                            .find(it)
+                            ?.groups?.get(1)
+                            ?.value
+                    }
             }
     // SY <--
 

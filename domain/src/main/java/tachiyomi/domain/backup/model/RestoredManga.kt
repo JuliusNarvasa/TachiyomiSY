@@ -1,6 +1,5 @@
 package tachiyomi.domain.backup.model
 
-import exh.metadata.metadata.base.FlatMetadata
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.model.Track
@@ -16,7 +15,8 @@ data class RestoredManga(
     // SY -->
     val mergedEntries: List<RestoredMergedEntry> = emptyList(),
     val mergeSettings: RestoredMergeSettings? = null,
-    val flatMetadata: FlatMetadata? = null,
+    /** Whether [categoryIds] is every category of the entry, so that an empty list on a newer copy means it has none. */
+    val replacesCategories: Boolean = false,
     // SY <--
 )
 
@@ -39,5 +39,6 @@ data class RestoredMergeSettings(
     val chapterSortMode: Int,
     val infoMangaUrl: String,
     val infoMangaSourceId: Long,
+    val copyReadState: Boolean,
 )
 // SY <--

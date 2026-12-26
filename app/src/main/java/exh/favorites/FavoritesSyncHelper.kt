@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.util.system.toast
 import exh.GalleryAddEvent
 import exh.GalleryAdder
+import exh.eh.EHentaiUpdateHelper
 import exh.eh.EHentaiUpdateWorker
 import exh.log.xLog
 import exh.source.EH_SOURCE_ID
@@ -21,8 +22,10 @@ import exh.util.ThrottleManager
 import exh.util.createPartialWakeLock
 import exh.util.createWifiLock
 import exh.util.ignore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,12 +39,14 @@ import tachiyomi.domain.category.interactor.RenameCategory
 import tachiyomi.domain.category.interactor.ReorderCategory
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.FavoriteEntry
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.sy.SYMR
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -64,6 +69,8 @@ class FavoritesSyncHelper(
     private val ehentaiFactory: EHentai.Factory,
     private val galleryAdder: GalleryAdder,
     private val storage: LocalFavoritesStorage,
+    private val updateHelper: EHentaiUpdateHelper,
+    private val getChaptersByMangaId: GetChaptersByMangaId,
 ) {
 
     private val throttleManager by lazy { ThrottleManager() }
@@ -73,22 +80,39 @@ class FavoritesSyncHelper(
 
     private val logger by lazy { xLog() }
 
+    @Volatile
+    private var syncJob: Job? = null
+
     val status: MutableStateFlow<FavoritesSyncStatus> = MutableStateFlow(FavoritesSyncStatus.Idle)
 
     @Synchronized
     fun runSync(scope: CoroutineScope) {
-        if (status.value !is FavoritesSyncStatus.Idle) {
+        if (syncJob?.isActive == true) {
+            return
+        }
+        if (status.value !is FavoritesSyncStatus.Idle && status.value !is FavoritesSyncStatus.Cancelled) {
             return
         }
 
         status.value = FavoritesSyncStatus.Initializing
 
-        scope.launch(Dispatchers.IO) { beginSync() }
+        syncJob = scope.launch(Dispatchers.IO) { beginSync() }
+    }
+
+    @Synchronized
+    fun cancelSync() {
+        syncJob?.cancel()
     }
 
     private suspend fun beginSync() {
-        val exh = sourceManager.get(EXH_SOURCE_ID) as? EHentai
-            ?: ehentaiFactory.create(0, true)
+        val exh = try {
+            sourceManager.get(EXH_SOURCE_ID) as? EHentai
+                ?: ehentaiFactory.create(0, true)
+        } catch (e: CancellationException) {
+            status.value = FavoritesSyncStatus.Cancelled
+            syncJob = null
+            throw e
+        }
 
         // Check if logged in
         if (!exhPreferences.enableExhentai.get()) {
@@ -104,7 +128,13 @@ class FavoritesSyncHelper(
             if (!manga.isEhBasedManga()) return@forEach
 
             if (manga.id in seenManga) {
-                val inCategories = getCategories.await(manga.id)
+                val inCategories = try {
+                    getCategories.await(manga.id)
+                } catch (e: CancellationException) {
+                    status.value = FavoritesSyncStatus.Cancelled
+                    syncJob = null
+                    throw e
+                }
                 status.value = FavoritesSyncStatus.BadLibraryState
                     .MangaInMultipleCategories(manga.id, manga.title, inCategories.map { it.name })
 
@@ -119,6 +149,14 @@ class FavoritesSyncHelper(
         val favorites = try {
             status.value = FavoritesSyncStatus.Processing.DownloadingFavorites
             exh.fetchFavorites()
+        } catch (e: CancellationException) {
+            status.value = FavoritesSyncStatus.Cancelled
+            syncJob = null
+            throw e
+        } catch (e: EHentai.NotLoggedInException) {
+            status.value = FavoritesSyncStatus.SyncError.NotLoggedInSyncError
+            logger.w(context.stringResource(SYMR.strings.please_login), e)
+            return
         } catch (e: Exception) {
             status.value = FavoritesSyncStatus.SyncError.FailedToFetchFavorites
             logger.e(context.stringResource(SYMR.strings.favorites_sync_could_not_fetch), e)
@@ -130,9 +168,9 @@ class FavoritesSyncHelper(
         try {
             // Take wake + wifi locks
             ignore { wakeLock?.release() }
-            wakeLock = ignore { context.createPartialWakeLock("teh:ExhFavoritesSyncWakelock") }
+            wakeLock = ignore { context.createPartialWakeLock("teh:ExhFavoritesSyncWakelock").apply { acquire(WAKE_LOCK_TIMEOUT) } }
             ignore { wifiLock?.release() }
-            wifiLock = ignore { context.createWifiLock("teh:ExhFavoritesSyncWifi") }
+            wifiLock = ignore { context.createWifiLock("teh:ExhFavoritesSyncWifi").apply { acquire() } }
 
             // Do not update galleries while syncing favorites
             EHentaiUpdateWorker.cancelBackground(context)
@@ -162,7 +200,13 @@ class FavoritesSyncHelper(
             withContext(Dispatchers.Main) {
                 context.toast(SYMR.strings.favorites_sync_complete)
             }
+        } catch (e: CancellationException) {
+            status.value = FavoritesSyncStatus.Cancelled
+            throw e
         } catch (e: IgnoredException) {
+            if (e.cause is CancellationException) {
+                status.value = FavoritesSyncStatus.Cancelled
+            }
             // Do not display error as this error has already been reported
             logger.w(context.stringResource(SYMR.strings.favorites_sync_ignoring_exception), e)
             return
@@ -183,6 +227,8 @@ class FavoritesSyncHelper(
 
             // Update galleries again!
             EHentaiUpdateWorker.scheduleBackground(context)
+
+            syncJob = null
         }
 
         if (errorList.isEmpty()) {
@@ -220,7 +266,7 @@ class FavoritesSyncHelper(
         }
     }
 
-    private suspend fun addGalleryRemote(exh: EHentai, errorList: MutableList<FavoritesSyncStatus.SyncError.GallerySyncError>, gallery: FavoriteEntry) {
+    private suspend fun addGalleryRemote(exh: EHentai, errorList: MutableList<FavoritesSyncStatus.SyncError.GallerySyncError>, gallery: FavoriteEntry): Boolean {
         val url = "${exh.baseUrl}/gallerypopups.php?gid=${gallery.gid}&t=${gallery.token}&act=addfav"
 
         val request = POST(
@@ -241,11 +287,13 @@ class FavoritesSyncHelper(
 
             if (exhPreferences.exhLenientSync.get()) {
                 errorList += error
+                return false
             } else {
                 status.value = error
                 throw IgnoredException(error)
             }
         }
+        return true
     }
 
     private suspend fun explicitlyRetryExhRequest(exh: EHentai, retryCount: Int, request: Request): Boolean {
@@ -253,12 +301,16 @@ class FavoritesSyncHelper(
 
         for (i in 1..retryCount) {
             try {
-                val resp = withContext(Dispatchers.IO) { exh.client.newCall(request).await() }
+                val successful = withContext(Dispatchers.IO) {
+                    exh.client.newCall(request).await().use { it.isSuccessful }
+                }
 
-                if (resp.isSuccessful) {
+                if (successful) {
                     success = true
                     break
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger.w(context.stringResource(SYMR.strings.favorites_sync_network_error), e)
             }
@@ -290,7 +342,9 @@ class FavoritesSyncHelper(
                 body = formBody.build(),
             )
 
-            if (!explicitlyRetryExhRequest(exh, 10, request)) {
+            if (explicitlyRetryExhRequest(exh, 10, request)) {
+                storage.checkpointRemovals(changeSet.removed)
+            } else {
                 if (exhPreferences.exhLenientSync.get()) {
                     errorList += FavoritesSyncStatus.SyncError.GallerySyncError.UnableToDeleteFromRemote
                 } else {
@@ -302,17 +356,25 @@ class FavoritesSyncHelper(
 
         // Apply additions
         throttleManager.resetThrottle()
-        changeSet.added.forEachIndexed { index, it ->
-            status.value = FavoritesSyncStatus.Processing.AddingGalleryToRemote(
-                index = index + 1,
-                total = changeSet.added.size,
-                isThrottling = needWarnThrottle(),
-                title = it.title,
-            )
+        var index = 0
+        changeSet.added.chunked(CHECKPOINT_BATCH_SIZE).forEach { batch ->
+            val succeeded = mutableListOf<FavoriteEntry>()
+            batch.forEach {
+                index++
+                status.value = FavoritesSyncStatus.Processing.AddingGalleryToRemote(
+                    index = index,
+                    total = changeSet.added.size,
+                    isThrottling = needWarnThrottle(),
+                    title = it.title,
+                )
 
-            throttleManager.throttle()
+                throttleManager.throttle()
 
-            addGalleryRemote(exh, errorList, it)
+                if (addGalleryRemote(exh, errorList, it)) {
+                    succeeded += it
+                }
+            }
+            storage.checkpointAdditions(succeeded)
         }
     }
 
@@ -324,25 +386,37 @@ class FavoritesSyncHelper(
         val removedManga = mutableListOf<Manga>()
 
         // Apply removals
-        changeSet.removed.forEachIndexed { index, it ->
-            status.value = FavoritesSyncStatus.Processing.RemovingGalleryFromLocal(
-                index = index + 1,
-                total = changeSet.removed.size,
-            )
-            val url = it.getUrl()
+        var removeIndex = 0
+        changeSet.removed.chunked(CHECKPOINT_BATCH_SIZE).forEach { batch ->
+            val confirmed = mutableListOf<FavoriteEntry>()
+            batch.forEach { it ->
+                removeIndex++
+                status.value = FavoritesSyncStatus.Processing.RemovingGalleryFromLocal(
+                    index = removeIndex,
+                    total = changeSet.removed.size,
+                )
+                val url = it.getUrl()
 
-            // Consider both EX and EH sources
-            listOf(
-                EXH_SOURCE_ID,
-                EH_SOURCE_ID,
-            ).forEach {
-                val manga = getManga.await(url, it)
+                var found = false
+                // Consider both EX and EH sources
+                listOf(
+                    EXH_SOURCE_ID,
+                    EH_SOURCE_ID,
+                ).forEach {
+                    val manga = getManga.await(url, it)
 
-                if (manga?.favorite == true) {
-                    updateManga.awaitUpdateFavorite(manga.id, false)
-                    removedManga += manga
+                    if (manga != null) {
+                        found = true
+                        if (manga.favorite) {
+                            updateManga.awaitUpdateFavorite(manga.id, false)
+                            removedManga += manga
+                        }
+                    }
                 }
+                if (found) confirmed += it
             }
+            // Only checkpoint removals that resolved to a local manga; ambiguous ones retry next sync.
+            storage.checkpointRemovals(confirmed)
         }
 
         // Can't do too many DB OPs in one go
@@ -356,54 +430,69 @@ class FavoritesSyncHelper(
 
         // Apply additions
         throttleManager.resetThrottle()
-        changeSet.added.forEachIndexed { index, it ->
-            status.value = FavoritesSyncStatus.Processing.AddingGalleryToLocal(
-                index = index + 1,
-                total = changeSet.added.size,
-                isThrottling = needWarnThrottle(),
-                title = it.title,
-            )
+        var addIndex = 0
+        changeSet.added.chunked(CHECKPOINT_BATCH_SIZE).forEach { batch ->
+            val succeeded = mutableListOf<FavoriteEntry>()
+            batch.forEach {
+                addIndex++
+                status.value = FavoritesSyncStatus.Processing.AddingGalleryToLocal(
+                    index = addIndex,
+                    total = changeSet.added.size,
+                    isThrottling = needWarnThrottle(),
+                    title = it.title,
+                )
 
-            throttleManager.throttle()
+                throttleManager.throttle()
 
-            // Import using gallery adder
-            val result = galleryAdder.addGallery(
-                context = context,
-                url = "${exh.baseUrl}${it.getUrl()}",
-                fav = true,
-                forceSource = exh,
-                throttleFunc = throttleManager::throttle,
-                retry = 3,
-            )
+                // Import using gallery adder
+                val result = galleryAdder.addGallery(
+                    context = context,
+                    url = "${exh.baseUrl}${it.getUrl()}",
+                    fav = true,
+                    forceSource = exh,
+                    throttleFunc = throttleManager::throttle,
+                    retry = 3,
+                )
 
-            if (result is GalleryAddEvent.Fail) {
-                if (result is GalleryAddEvent.Fail.NotFound) {
-                    logger.e(context.stringResource(SYMR.strings.favorites_sync_remote_not_exist, it.getUrl()))
-                    // Skip this gallery, it no longer exists
-                    return@forEachIndexed
+                if (result is GalleryAddEvent.Fail) {
+                    if (result is GalleryAddEvent.Fail.NotFound) {
+                        logger.e(context.stringResource(SYMR.strings.favorites_sync_remote_not_exist, it.getUrl()))
+                        // Skip this gallery, it no longer exists
+                        return@forEach
+                    }
+
+                    val error = when (result) {
+                        is GalleryAddEvent.Fail.Error -> FavoritesSyncStatus.SyncError.GallerySyncError.GalleryAddFail(
+                            it.title, result.logMessage,
+                        )
+                        is GalleryAddEvent.Fail.UnknownType -> FavoritesSyncStatus.SyncError.GallerySyncError.InvalidGalleryFail(
+                            it.title, result.galleryUrl,
+                        )
+                        is GalleryAddEvent.Fail.UnknownSource -> FavoritesSyncStatus.SyncError.GallerySyncError.InvalidGalleryFail(
+                            it.title, result.galleryUrl,
+                        )
+                    }
+
+                    if (exhPreferences.exhLenientSync.get()) {
+                        errorList += error
+                    } else {
+                        status.value = error
+                        throw IgnoredException(error)
+                    }
+                } else if (result is GalleryAddEvent.Success) {
+                    val manga = result.manga
+                    val chapters = getChaptersByMangaId.await(manga.id)
+                    val target = if (chapters.isEmpty()) {
+                        manga
+                    } else {
+                        val (accepted, _, _) = updateHelper.findAcceptedRootAndDiscardOthers(manga.source, chapters)
+                        accepted.manga
+                    }
+                    insertedMangaCategories += categories[it.category].id to target
+                    succeeded += it
                 }
-
-                val error = when (result) {
-                    is GalleryAddEvent.Fail.Error -> FavoritesSyncStatus.SyncError.GallerySyncError.GalleryAddFail(
-                        it.title, result.logMessage,
-                    )
-                    is GalleryAddEvent.Fail.UnknownType -> FavoritesSyncStatus.SyncError.GallerySyncError.InvalidGalleryFail(
-                        it.title, result.galleryUrl,
-                    )
-                    is GalleryAddEvent.Fail.UnknownSource -> FavoritesSyncStatus.SyncError.GallerySyncError.InvalidGalleryFail(
-                        it.title, result.galleryUrl,
-                    )
-                }
-
-                if (exhPreferences.exhLenientSync.get()) {
-                    errorList += error
-                } else {
-                    status.value = error
-                    throw IgnoredException(error)
-                }
-            } else if (result is GalleryAddEvent.Success) {
-                insertedMangaCategories += categories[it.category].id to result.manga
             }
+            storage.checkpointAdditions(succeeded)
         }
 
         // Can't do too many DB OPs in one go
@@ -419,6 +508,10 @@ class FavoritesSyncHelper(
 
     companion object {
         private val THROTTLE_WARN = 1.seconds
+
+        private val WAKE_LOCK_TIMEOUT = 7.days.inWholeMilliseconds
+
+        private const val CHECKPOINT_BATCH_SIZE = 25
     }
 }
 
@@ -453,6 +546,9 @@ sealed class FavoritesSyncStatus {
 
     @Serializable
     data object Idle : FavoritesSyncStatus()
+
+    @Serializable
+    data object Cancelled : FavoritesSyncStatus()
 
     @Serializable
     sealed class BadLibraryState : FavoritesSyncStatus() {

@@ -53,11 +53,13 @@ import eu.kanade.tachiyomi.data.coil.MangaKeyer
 import eu.kanade.tachiyomi.data.coil.PagePreviewFetcher
 import eu.kanade.tachiyomi.data.coil.PagePreviewKeyer
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.PendingTombstones
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
+import eu.kanade.tachiyomi.util.storage.CbzCrypto
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
@@ -121,6 +123,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     // SY -->
     @Inject private lateinit var pagePreviewCache: Lazy<PagePreviewCache>
+
+    @Inject private lateinit var cbzCrypto: Lazy<CbzCrypto>
     // SY <--
 
     @Inject private lateinit var extensionManager: Lazy<ExtensionManager>
@@ -135,6 +139,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     // SY -->
     @Inject private lateinit var syncPreferences: SyncPreferences
+
+    @Inject private lateinit var pendingTombstones: PendingTombstones
 
     @Inject private lateinit var storageManager: StorageManager
     // SY <--
@@ -240,6 +246,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         if (!WorkManager.isInitialized()) {
             WorkManager.initialize(this, Configuration.Builder().build())
         }
+        pendingTombstones.dropWhenServerChanges(scope)
         val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
         if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppStart) {
             SyncDataJob.startNow(this@App)
@@ -279,7 +286,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 // NetworkFetcher.Factory
                 add(OkHttpNetworkFetcherFactory(callFactoryLazy::value))
                 // Decoder.Factory
-                add(ImageDecoder.Factory())
+                add(ImageDecoder.Factory(/* SY --> */ cbzCrypto.value /* SY <-- */))
                 // Fetcher.Factory
                 add(BufferedSourceFetcher.Factory())
                 add(MangaCoverFetcher.MangaCoverFactory(callFactoryLazy, coverCache, sourceManager))
@@ -291,7 +298,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 // SY <--
                 // Keyer
                 add(MangaCoverKeyer(coverCache))
-                add(MangaKeyer())
+                add(MangaKeyer(coverCache))
                 add(InstalledExtensionIconKeyer())
                 add(InstalledSourceIconKeyer())
                 // SY -->

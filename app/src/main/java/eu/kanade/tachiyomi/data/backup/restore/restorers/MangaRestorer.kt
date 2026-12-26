@@ -6,6 +6,8 @@ import dev.zacsweers.metro.AssistedInject
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import exh.EXHMigrations
+import exh.metadata.metadata.syMetadata
+import exh.metadata.metadata.withSyMetadata
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.domain.backup.model.RestoredHistory
@@ -50,6 +52,9 @@ class MangaRestorer(
     suspend fun restore(
         backupMangas: List<BackupManga>,
         backupCategories: List<BackupCategory>,
+        // SY -->
+        replacesCategories: Boolean = false,
+        // SY <--
     ) {
         val dbCategoriesByName = getCategories.await().associateBy { it.name }
         val backupCategoriesByOrder = backupCategories.associateBy { it.order }
@@ -57,7 +62,16 @@ class MangaRestorer(
         val entries = backupMangas.map { backupManga ->
             RestoredManga(
                 // SY -->
-                manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl()),
+                manga = EXHMigrations.migrateBackupEntry(backupManga.getMangaImpl()).let { manga ->
+                    // Old backups carry metadata in flatMetadata; fold it into the memo if not already there
+                    backupManga.flatMetadata?.let { flat ->
+                        if (manga.memo.syMetadata() == null) {
+                            manga.copy(memo = manga.memo.withSyMetadata(flat.toMemoMetadata()))
+                        } else {
+                            manga
+                        }
+                    } ?: manga
+                },
                 // SY <--
                 chapters = backupManga.chapters.map { it.toChapterImpl() },
                 categoryIds = backupManga.categories.mapNotNull { backupCategoryOrder ->
@@ -82,10 +96,7 @@ class MangaRestorer(
                     )
                 },
                 mergeSettings = resolveMergeSettings(backupManga),
-                flatMetadata = backupManga.flatMetadata?.let {
-                    // mangaId is assigned during restore; use 0 as placeholder
-                    it.getFlatMetadata(0L)
-                },
+                replacesCategories = answerHasNoCategories(replacesCategories, backupManga),
                 // SY <--
             )
         }
@@ -119,6 +130,7 @@ class MangaRestorer(
                 chapterSortMode = settings.chapterSortMode,
                 infoMangaUrl = settings.infoMangaUrl,
                 infoMangaSourceId = settings.infoMangaSourceId,
+                copyReadState = settings.copyReadState,
             )
         }
         val refs = backupManga.mergedEntries
@@ -129,7 +141,15 @@ class MangaRestorer(
             chapterSortMode = sortMode,
             infoMangaUrl = infoRef?.mangaUrl.orEmpty(),
             infoMangaSourceId = infoRef?.mangaSourceId ?: 0L,
+            copyReadState = false,
         )
     }
     // SY <--
 }
+
+// SY -->
+
+/** Categories the answer lists but this device could not match are not the same as none. */
+internal fun answerHasNoCategories(requested: Boolean, backupManga: BackupManga): Boolean =
+    requested && backupManga.categories.isEmpty()
+// SY <--

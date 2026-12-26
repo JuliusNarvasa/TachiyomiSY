@@ -148,6 +148,9 @@
     <string name="wsrv">wsrv.nl</string>
     <string name="bandwidth_data_saver_server">Bandwidth Hero Proxy Server</string>
     <string name="data_saver_server_summary">Put Bandwidth Hero Proxy server url here</string>
+    <string name="imagor">Imagor (self-hosted image proxy)</string>
+    <string name="imagor_data_saver_server">Imagor Server</string>
+    <string name="data_saver_imagor_server_summary">Put Imagor server url here, started with -imagor-unsafe so unsigned urls are allowed</string>
     <string name="pref_include_chapter_url_hash">Include chapter URL hash</string>
     <string name="pref_include_chapter_url_hash_desc">Append the first six characters of the chapter URL's MD5 hash to the chapter file or folder name.</string>
 
@@ -210,6 +213,9 @@
     <string name="pref_sync_host_summ">Enter the host address for synchronizing your library</string>
     <string name="pref_sync_api_key">API key</string>
     <string name="pref_sync_api_key_summ">Enter the API key to synchronize your library</string>
+    <string name="pref_sync_use_extra_headers">Use extra headers</string>
+    <string name="pref_sync_extra_headers">Extra headers</string>
+    <string name="pref_sync_extra_headers_summ">Enter proxy headers as \"Name: value\", separated by commas. Values can\'t contain commas</string>
     <string name="pref_sync_now_group_title">Sync Actions</string>
     <string name="pref_sync_now">Sync now</string>
     <string name="pref_sync_now_subtitle">Initiate immediate synchronization of your data</string>
@@ -292,16 +298,11 @@
     <string name="eh_retry_all">Retry all</string>
     <string name="eh_boost_page">Boost page</string>
     <string name="eh_autoscroll_gestures">Autoscroll gestures</string>
-    <string name="eh_autoscroll_gestures_help">Autoscroll gestures help</string>
-    <string name="eh_autoscroll_gestures_help_message">Autoscroll on:\n- Tap to pause or resume\n- Swipe up or down to adjust speed\n- Drag with two fingers to scroll manually\n- Swipe sideways to stop\n\nAutoscroll off:\n- Swipe sideways to start\n\nClose the reader menu to use gestures.</string>
+    <string name="eh_autoscroll_gestures_help_message">Autoscroll on:\n- Tap to pause or resume\n- Swipe up or down to adjust speed\n- Drag with two fingers to scroll manually\n- Swipe sideways to stop\n\nAutoscroll off:\n- Swipe sideways to start, if auto scroll controls are on\n\nClose the reader menu to use gestures.</string>
     <string name="eh_autoscroll_gesture_toasts">Gesture toasts</string>
-    <string name="eh_autoscroll_gesture_toasts_help">Gesture toasts help</string>
     <string name="eh_autoscroll_gesture_toasts_help_message">When this option is enabled, the reader shows toast messages after autoscroll gestures perform actions such as start, pause, resume, stop, speed changes, or moving through the chapter.
 
 When this option is disabled, the gestures still work the same way, but those informational toast messages are not shown.</string>
-    <string name="eh_autoscroll_help">Autoscroll help</string>
-    <string name="eh_autoscroll_help_message">Automatically scroll to the next page in the specified interval. Interval is specified in seconds.</string>
-    <string name="eh_autoscroll_freq_invalid">Invalid frequency</string>
     <string name="eh_retry_all_help">Retry all help</string>
     <string name="eh_retry_all_help_message">Re-add all failed pages to the download queue.</string>
     <string name="eh_boost_page_help">Boost page help</string>
@@ -396,16 +397,27 @@ When this option is disabled, the gestures still work the same way, but those in
 
     <!-- Saved Searches -->
     <string name="saved_searches">Saved Searches</string>
+    <string name="saved_searches_manage">Manage saved searches</string>
     <string name="save_search">Save current search query?</string>
     <string name="save_search_hint">My search name</string>
     <string name="save_search_delete">Delete saved search query?</string>
     <string name="save_search_delete_message">Are you sure you wish to delete your saved search query: \'%1$s\'?</string>
     <string name="save_search_invalid">Saved search invalid, filters have changed</string>
     <string name="save_search_invalid_name">Invalid saved search name</string>
+    <string name="save_search_rename">Rename</string>
+    <string name="save_search_update">Update filters</string>
+    <string name="save_search_update_message">This will update the saved search\'s query and filters.</string>
+    <string name="save_search_add_to_feed">Add to feed</string>
+    <string name="save_search_reorder">Reorder</string>
+    <string name="save_search_reorder_done">Done</string>
 
     <!-- Source Categories -->
+    <string name="source_categories">Source categories</string>
     <string name="no_source_categories">No source categories available</string>
     <string name="invalid_category_name">Invalid category name</string>
+    <string name="pref_source_category_counts">Show source counts in categories</string>
+    <string name="pref_source_category_counts_summary">Show the number of sources in each category header</string>
+    <string name="add_category_hint">New category name</string>
 
     <!-- Feed Tab -->
     <string name="feed">Feed</string>
@@ -432,6 +444,7 @@ When this option is disabled, the gestures still work the same way, but those in
 
     <!-- Migration -->
     <string name="migration">Migration</string>
+    <string name="custom_manga_info">Custom manga info</string>
 
     <!-- Bulk recommendation search -->
     <string name="rec_hide_library_entries">Hide entries in library</string>
@@ -478,6 +491,8 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favorites_sync_syncing_category_names">Updating category names</string>
     <string name="favorites_sync_cleaning_up">Cleaning up</string>
     <string name="favorites_sync_complete">Sync complete!</string>
+    <string name="favorites_sync_cancelled">Sync cancelled</string>
+    <string name="favorites_sync_cancelled_message">The favorites sync was stopped. Progress is saved — start a new sync to continue where it left off.</string>
     <string name="favorites_sync_ignoring_exception">Ignoring exception!</string>
     <string name="favorites_sync_sync_error">Sync error!</string>
     <string name="favorites_sync_unknown_error">Unknown error: %1$s</string>
@@ -639,6 +654,8 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="merge_dedupe_priority_summary">Show each chapter once, from the highest entry below that has it.</string>
     <string name="merge_dedupe_most_summary">Show only the chapters of the entry with the most chapters.</string>
     <string name="merge_dedupe_highest_summary">Show only the chapters of the entry with the highest chapter number.</string>
+    <string name="merge_copy_read_state">Carry read state over</string>
+    <string name="merge_copy_read_state_summary">When a chapter number is read on one entry, the same chapter number on the other entries is marked read when it is released, keeping the original read time.</string>
     <string name="merge_info_source">Info source</string>
     <string name="merge_drag_to_set_priority">Drag to set priority</string>
 

@@ -15,6 +15,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.manga.interactor.GetPagePreviews
 import eu.kanade.domain.manga.model.PagePreview
 import eu.kanade.tachiyomi.source.Source
+import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
@@ -38,6 +40,7 @@ class PagePreviewViewModel(
     private val getPagePreviews: GetPagePreviews,
     private val getManga: GetManga,
     private val getChaptersByMangaId: GetChaptersByMangaId,
+    private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
     private val sourceManager: SourceManager,
 ) : ViewModel() {
 
@@ -58,8 +61,12 @@ class PagePreviewViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             val manga = getManga.await(mangaId)!!
-            val chapter = getChaptersByMangaId.await(mangaId).minByOrNull { it.sourceOrder }
-            if (chapter == null) {
+            val chapters = if (manga.source == MERGED_SOURCE_ID) {
+                getMergedChaptersByMangaId.await(mangaId)
+            } else {
+                getChaptersByMangaId.await(mangaId)
+            }
+            if (chapters.isEmpty()) {
                 state.update {
                     PagePreviewState.Error(Exception("No chapters found"))
                 }
@@ -83,7 +90,7 @@ class PagePreviewViewModel(
                                         previews.hasNextPage,
                                         previews.pageCount,
                                         manga,
-                                        chapter,
+                                        chapters,
                                         source,
                                     )
                                 }
@@ -121,7 +128,7 @@ sealed class PagePreviewState {
         val hasNextPage: Boolean,
         val pageCount: Int?,
         val manga: Manga,
-        val chapter: Chapter,
+        val chapters: List<Chapter>,
         val source: Source,
     ) : PagePreviewState()
 

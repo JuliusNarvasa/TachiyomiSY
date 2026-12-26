@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastMap
+import eu.kanade.domain.manga.model.PagePreview
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
@@ -152,7 +153,7 @@ fun MangaScreen(
     onMergedSettingsClicked: () -> Unit,
     onMergeClicked: () -> Unit,
     onMergeWithAnotherClicked: () -> Unit,
-    onOpenPagePreview: (Int) -> Unit,
+    onOpenPagePreview: (PagePreview) -> Unit,
     onMorePreviewsClicked: () -> Unit,
     previewsRowCount: Int,
     // SY <--
@@ -319,7 +320,7 @@ private fun MangaScreenSmallImpl(
     onMergedSettingsClicked: () -> Unit,
     onMergeClicked: () -> Unit,
     onMergeWithAnotherClicked: () -> Unit,
-    onOpenPagePreview: (Int) -> Unit,
+    onOpenPagePreview: (PagePreview) -> Unit,
     onMorePreviewsClicked: () -> Unit,
     previewsRowCount: Int,
     // SY <--
@@ -463,9 +464,7 @@ private fun MangaScreenSmallImpl(
                             appBarPadding = topPadding,
                             manga = state.manga,
                             source = remember { state.source },
-                            // SY -->
-                            mergedSources = state.mergedData?.sources,
-                            // SY <--
+                            sourceName = state.sourceName,
                             isStubSource = remember { state.source is StubSource },
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,
@@ -636,7 +635,7 @@ fun MangaScreenLargeImpl(
     onMergedSettingsClicked: () -> Unit,
     onMergeClicked: () -> Unit,
     onMergeWithAnotherClicked: () -> Unit,
-    onOpenPagePreview: (Int) -> Unit,
+    onOpenPagePreview: (PagePreview) -> Unit,
     onMorePreviewsClicked: () -> Unit,
     previewsRowCount: Int,
     // SY <--
@@ -770,9 +769,7 @@ fun MangaScreenLargeImpl(
                             appBarPadding = contentPadding.calculateTopPadding(),
                             manga = state.manga,
                             source = remember { state.source },
-                            // SY -->
-                            mergedSources = state.mergedData?.sources,
-                            // SY <--
+                            sourceName = state.sourceName,
                             isStubSource = remember { state.source is StubSource },
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,

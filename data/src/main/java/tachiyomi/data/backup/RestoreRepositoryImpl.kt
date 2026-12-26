@@ -22,7 +22,6 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MergedEntry
 import tachiyomi.domain.manga.repository.MangaMergeRepository
-import tachiyomi.domain.manga.repository.MangaMetadataRepository
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.track.repository.TrackRepository
@@ -39,7 +38,6 @@ class RestoreRepositoryImpl(
     private val trackRepository: TrackRepository,
     // SY -->
     private val mangaMergeRepository: MangaMergeRepository,
-    private val mangaMetadataRepository: MangaMetadataRepository,
     // SY <--
 ) : RestoreRepository {
 
@@ -61,7 +59,6 @@ class RestoreRepositoryImpl(
                 mangaRepository.update(update(manga))
                 // SY -->
                 restoreMergedManga(manga.id, entry.mergedEntries, entry.mergeSettings)
-                entry.flatMetadata?.let { restoreFlatMetadata(manga.id, it) }
                 // SY <--
             }
         }
@@ -81,7 +78,13 @@ class RestoreRepositoryImpl(
             else -> updateManga(mergeManga(entry.manga, dbManga, /* SY --> */ isSync /* SY <-- */), /* SY --> */ syncingFlag /* SY <-- */)
         }
 
-        if (entry.categoryIds.isNotEmpty() /* SY --> */ && !keepsLocalManga /* SY <-- */) {
+        // SY -->
+        // At the same version the server may hold a copy uploaded before this device synced its categories. So an equal
+        // version with a later time keeps the local categories, and two devices can differ until one edits the manga.
+        // A device that loses the version race to one that does not sync categories can lose a fresh assignment.
+        val clearsCategories = entry.replacesCategories && (dbManga == null || dbManga.version < entry.manga.version)
+        // SY <--
+        if ((entry.categoryIds.isNotEmpty() /* SY --> */ || clearsCategories) && !keepsLocalManga /* SY <-- */) {
             mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
         }
         restoreChapters(manga, entry.chapters, /* SY --> */ syncingFlag /* SY <-- */)
@@ -327,7 +330,16 @@ class RestoreRepositoryImpl(
                 )
             }
 
+        // SY -->
+        val chapterIdsWithPendingDeletion = database.historyQueries
+            .getPendingHistoryDeletionChapterIdsByMangaId(manga.id)
+            .awaitAsList()
+            .toSet()
+        // SY <--
         toUpdate.forEach { (chapterId, readAt, readDuration) ->
+            // SY -->
+            if (chapterId in chapterIdsWithPendingDeletion) return@forEach
+            // SY <--
             database.historyQueries.upsert(chapterId = chapterId, readAt = readAt, readDuration = readDuration)
         }
     }
@@ -404,7 +416,7 @@ class RestoreRepositoryImpl(
             } else {
                 null
             }
-            mangaMergeRepository.insertMerge(mergeMangaId, settings.chapterSortMode, infoMangaId)
+            mangaMergeRepository.insertMerge(mergeMangaId, settings.chapterSortMode, infoMangaId, settings.copyReadState)
         }
         val dbMergedEntries = mangaMergeRepository.getAllEntries()
         entries.forEach { entry ->
@@ -414,17 +426,6 @@ class RestoreRepositoryImpl(
         }
     }
 
-    private suspend fun restoreFlatMetadata(mangaId: Long, flatMetadata: exh.metadata.metadata.base.FlatMetadata) {
-        if (mangaMetadataRepository.getMetadataById(mangaId) == null) {
-            mangaMetadataRepository.insertFlatMetadata(
-                flatMetadata.copy(
-                    metadata = flatMetadata.metadata.copy(mangaId = mangaId),
-                    tags = flatMetadata.tags.map { it.copy(mangaId = mangaId) },
-                    titles = flatMetadata.titles.map { it.copy(mangaId = mangaId) },
-                ),
-            )
-        }
-    }
     // SY <--
 }
 

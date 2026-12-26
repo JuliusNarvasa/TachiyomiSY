@@ -7,6 +7,7 @@ import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
+import tachiyomi.domain.manga.model.RemovedManga
 
 interface MangaRepository {
 
@@ -38,7 +39,10 @@ interface MangaRepository {
 
     suspend fun resetViewerFlags(): Boolean
 
-    suspend fun deleteNonLibraryManga(sourceIds: List<Long>, keepReadManga: Boolean)
+    suspend fun deleteNonLibraryManga(
+        sourceIds: List<Long>,
+        keepReadManga: Boolean,
+    ) /* SY --> */: List<RemovedManga> /* SY <-- */
 
     suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>)
 
@@ -73,6 +77,9 @@ interface MangaRepository {
 
     suspend fun resetIsSyncing()
 
+    /** Makes the next sync upload, as the newer copy, every manga that holds one of these parts. */
+    suspend fun raiseVersions(categorized: Boolean, tracked: Boolean, customized: Boolean)
+
     suspend fun updateUserInfo(
         mangaId: Long,
         title: String?,
@@ -85,5 +92,7 @@ interface MangaRepository {
     )
 
     suspend fun updateUserInfoAll(updates: List<MangaUserInfoUpdate>)
+
+    suspend fun getExhFavoriteMangaWithMetadata(): List<Manga>
     // SY <--
 }
